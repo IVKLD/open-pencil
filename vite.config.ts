@@ -44,6 +44,12 @@ function resolveGitSha(): string | null {
   }
 }
 
+function resolveBuildId(): string {
+  const now = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+}
+
 export default defineConfig(async ({ command, mode }) => {
   // `--mode cloud` builds what a Cloud server serves on its own address: the editor and the
   // server's own pages (`cloud.html`).
@@ -64,6 +70,7 @@ export default defineConfig(async ({ command, mode }) => {
     define: {
       __OPENPENCIL_APP_VERSION__: JSON.stringify(packageJson.version),
       __OPENPENCIL_GIT_SHA__: JSON.stringify(resolveGitSha()),
+      __OPENPENCIL_BUILD_ID__: JSON.stringify(resolveBuildId()),
       __OPENPENCIL_CLOUD_SITE__: JSON.stringify(cloudSite),
       ...donationDefine(__dirname),
       __OPENPENCIL_OFFICIAL_CLOUD_URL__: JSON.stringify(
