@@ -432,17 +432,31 @@ function setImageShader(
     imgH,
     preview && { width: preview.originalWidth, height: preview.originalHeight }
   )
+  const scaleX = Math.hypot(localMatrix[0], localMatrix[3])
+  const scaleY = Math.hypot(localMatrix[1], localMatrix[4])
+  const upscaled = Math.max(scaleX, scaleY) * r.images.detailScale > 1.05
   const tileMode = scaleMode === 'FIT' ? r.ck.TileMode.Decal : r.ck.TileMode.Clamp
-  const shader =
-    scaleMode === 'TILE'
-      ? img.makeShaderCubic(r.ck.TileMode.Repeat, r.ck.TileMode.Repeat, 1 / 3, 1 / 3, localMatrix)
-      : img.makeShaderOptions(
-          tileMode,
-          tileMode,
-          r.ck.FilterMode.Linear,
-          r.ck.MipmapMode.Linear,
-          localMatrix
-        )
+  const repeatMode = scaleMode === 'TILE' ? r.ck.TileMode.Repeat : tileMode
+  let shader
+  if (upscaled) {
+    shader = img.makeShaderOptions(
+      repeatMode,
+      repeatMode,
+      r.ck.FilterMode.Nearest,
+      r.ck.MipmapMode.None,
+      localMatrix
+    )
+  } else if (scaleMode === 'TILE') {
+    shader = img.makeShaderCubic(r.ck.TileMode.Repeat, r.ck.TileMode.Repeat, 1 / 3, 1 / 3, localMatrix)
+  } else {
+    shader = img.makeShaderOptions(
+      tileMode,
+      tileMode,
+      r.ck.FilterMode.Linear,
+      r.ck.MipmapMode.Linear,
+      localMatrix
+    )
+  }
   try {
     paint.setShader(shader)
     markShaded(r, paint)

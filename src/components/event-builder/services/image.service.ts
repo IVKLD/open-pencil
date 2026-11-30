@@ -18,7 +18,9 @@ export interface ImageListItem {
 const uploadedHashes = new Set<string>()
 const serverKnownTextures = new Set<string>()
 const serverImageHashes = new Map<string, string>()
+const serverImageURLs = new Map<string, string>()
 const missingImageHashes = new Set<string>()
+let hasFetchedServerList = false
 
 export function recordServerTexture(name: string, hash?: string): void {
   const cleanId = cleanTextureName(name)
@@ -33,7 +35,9 @@ export function clearImageCache(): void {
   uploadedHashes.clear()
   serverKnownTextures.clear()
   serverImageHashes.clear()
+  serverImageURLs.clear()
   missingImageHashes.clear()
+  hasFetchedServerList = false
 }
 
 export const cleanTextureName = sanitizeTextureId
@@ -78,11 +82,17 @@ function collectExplicitImageNodes(editor: EditorStore, pageNames?: string[]): S
 }
 
 async function ensureServerKnownTextures(): Promise<void> {
-  if (serverKnownTextures.size > 0) return
+  if (hasFetchedServerList) return
   try {
     const remoteList = await imageService.list()
+    hasFetchedServerList = true
     for (const item of remoteList) {
-      serverKnownTextures.add(cleanTextureName(item.name))
+      if (!item.name) continue
+      const cleanId = cleanTextureName(item.name)
+      serverKnownTextures.add(cleanId)
+      if (item.url) {
+        serverImageURLs.set(cleanId, item.url)
+      }
     }
   } catch (err) {
     console.warn('[Shadr] Failed to fetch server textures list:', err)
@@ -216,6 +226,12 @@ function applyImageFillToMatchingNodes(
   }
 }
 
+function encodeImagePath(path: string): string {
+  return compact(path.replace(/^\/+/, '').split('/'))
+    .map((segment) => encodeURIComponent(segment))
+    .join('/')
+}
+
 export const imageService = {
   /** Retrieves list of available texture images from the Shadr backend */
   async list(): Promise<ImageListItem[]> {
@@ -223,8 +239,15 @@ export const imageService = {
       const data = await http.get<
         { images?: Array<ImageListItem | string> } | Array<ImageListItem | string>
       >('/images')
-      const raw = Array.isArray(data) ? data : (data?.images ?? [])
-      return raw.map((item) => (typeof item === 'string' ? { name: item } : item))
+      const raw = Array.isArray(data) ? data : (data.images ?? [])
+      return compact(
+        raw.map((item) => {
+          if (typeof item === 'string') return item ? { name: item } : null
+          const rec = item as Partial<ImageListItem> & { id?: string; path?: string }
+          const name = rec.name ?? rec.id ?? rec.path ?? ''
+          return name ? { ...rec, name } : null
+        })
+      )
     } catch (e) {
       console.warn('[Shadr] Failed to fetch images list:', e)
       return []
@@ -234,13 +257,27 @@ export const imageService = {
   /** Downloads the raw bytes for a given texture name */
   async getBytes(name: string): Promise<Uint8Array> {
     const cleanName = name.replace(/\.[a-zA-Z0-9]+$/, '')
-    const candidates = uniq([cleanName, `${cleanName}.png`])
+    const sanitized = cleanTextureName(name)
+    const candidates = uniq(
+      compact([name, cleanName, `${cleanName}.png`, sanitized, `${sanitized}.png`])
+    )
     let lastErr: unknown
     for (const candidate of candidates) {
+      const encodedPath = encodeImagePath(candidate)
+      if (!encodedPath) continue
       try {
-        const bytes = await http.binary(`/images/${encodeURIComponent(candidate)}`, {
+        const bytes = await http.binary(`/images/${encodedPath}`, {
           timeout: 30000
         })
+        if (bytes.length > 0 && bytes[0] !== 0x3c) return bytes
+      } catch (err) {
+        lastErr = err
+      }
+    }
+    const knownURL = serverImageURLs.get(sanitized)
+    if (knownURL) {
+      try {
+        const bytes = await http.binary(knownURL, { timeout: 30000 })
         if (bytes.length > 0 && bytes[0] !== 0x3c) return bytes
       } catch (err) {
         lastErr = err
@@ -314,9 +351,6 @@ export const imageService = {
     await Promise.all(
       Array.from(textureNames).map(async (name) => {
         try {
-          if (serverKnownTextures.size > 0 && !serverKnownTextures.has(cleanTextureName(name))) {
-            throw new Error(`Texture "${name}" is not on server`)
-          }
           const bytes = await imageService.getBytes(name)
           const imageHash = computeImageHash(bytes)
           editor.graph.images.set(imageHash, bytes)
