@@ -112,7 +112,22 @@ function isPointInProtectedSelection(cx: number, cy: number, editor: Editor): bo
   if (editor.state.selectedIds.size !== 1) return false
   const [onlyId] = editor.state.selectedIds
   if (editor.graph.isOpenContainer(onlyId)) return false
-  return editor.graph.isPointInNode(onlyId, cx, cy)
+  if (editor.graph.isPointInNode(onlyId, cx, cy)) return true
+  const node = editor.graph.getNode(onlyId)
+  if (node?.type !== 'GROUP') return false
+  const hit = editor.graph.hitTestDeep(cx, cy, editor.state.currentPageId)
+  return hit !== null && editor.graph.isDescendant(hit.id, onlyId)
+}
+
+function isUnfilledSelectedFrameAt(cx: number, cy: number, editor: Editor): boolean {
+  if (editor.state.selectedIds.size !== 1) return false
+  const [onlyId] = editor.state.selectedIds
+  const node = editor.graph.getNode(onlyId)
+  if (!node || node.type !== 'FRAME') return false
+  const hasVisiblePaint =
+    node.fills.some((f) => f.visible && f.opacity > 0) ||
+    node.strokes.some((s) => s.visible && s.opacity > 0)
+  return !hasVisiblePaint && editor.graph.isPointInNode(onlyId, cx, cy)
 }
 
 export function handleSelectDown(
@@ -140,8 +155,12 @@ export function handleSelectDown(
   if (tryStartHandleDrag(cx, cy, sx, sy, e.altKey, editor, fns, tryStartRotation, setDrag)) return
 
   const deep = e.metaKey || e.ctrlKey
-  if (!e.shiftKey && !deep && isPointInProtectedSelection(cx, cy, editor)) {
-    if (!resolveEditorProfile(editor.state).edits) return
+  if (
+    !e.shiftKey &&
+    !deep &&
+    resolveEditorProfile(editor.state).edits &&
+    isPointInProtectedSelection(cx, cy, editor)
+  ) {
     if (selectionIsLocked(editor)) return
     setDrag(createSelectionMoveDrag(cx, cy, sx, sy, editor, e.altKey))
     return
@@ -149,6 +168,16 @@ export function handleSelectDown(
 
   const hit = tinySelectionAt(cx, cy, editor) ?? resolveHit(cx, cy, fns, deep)
   if (!hit) {
+    if (
+      !e.shiftKey &&
+      !deep &&
+      resolveEditorProfile(editor.state).edits &&
+      isUnfilledSelectedFrameAt(cx, cy, editor)
+    ) {
+      if (selectionIsLocked(editor)) return
+      setDrag(createSelectionMoveDrag(cx, cy, sx, sy, editor, e.altKey))
+      return
+    }
     startMarquee(cx, cy, editor, setDrag)
     return
   }

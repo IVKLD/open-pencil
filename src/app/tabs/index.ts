@@ -144,12 +144,9 @@ export function createDocumentTab(kind: DocumentKind): Tab {
   return tab
 }
 
-/** Opens a New file tab, as Figma's + and ⌘T do. */
+/** Opens a new document tab directly in the editor. */
 export function openNewFileTab(): Tab {
-  const tab: Tab = { id: generateTabId(), store: createEditorStore(), kind: 'new-file' }
-  tabsRef.value = [...tabsRef.value, tab]
-  activateTab(tab)
-  return tab
+  return createTab()
 }
 
 /**
@@ -169,7 +166,7 @@ export function createHomeTab(): Tab {
 }
 
 export function showNewTab(): void {
-  createHomeTab()
+  createTab()
 }
 
 /** `tabs` with Home first: as they are when it is, with their Home moved there, or `home()` added. */
@@ -262,7 +259,7 @@ function removeTab(closingTab: Tab): void {
   tabsRef.value = tabsRef.value.filter((t) => t !== closingTab)
 
   if (tabsRef.value.length === 0) {
-    createHomeTab()
+    createTab()
     return
   }
 

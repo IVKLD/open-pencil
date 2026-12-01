@@ -1,5 +1,8 @@
 {
   "newPage": "Новая страница",
+  "newFolder": "Новая папка",
+  "addPageInFolder": "Новая страница в папке",
+  "moveOutOfFolder": "Убрать из папки",
   "rename": "Переименовать",
   "delete": "Удалить",
   "pageName": "Страница {number}",
@@ -7,5 +10,6 @@
   "goToPage": "Перейти к странице…",
   "recentPage": "Недавняя",
   "currentPage": "Текущая страница",
-  "pageNameLabel": "Название страницы"
+  "pageNameLabel": "Название страницы",
+  "folderNameLabel": "Название папки"
 }

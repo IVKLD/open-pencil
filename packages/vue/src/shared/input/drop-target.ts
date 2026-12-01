@@ -1,6 +1,7 @@
 import type { Editor } from '@open-pencil/core'
 import type { NodeType, SceneNode } from '@open-pencil/scene-graph'
-import { getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
+import { getAxisAlignedWorldBounds, getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
+import { computeBounds } from '@open-pencil/scene-graph/geometry'
 import { cycleSafeParent } from '@open-pencil/scene-graph/instances'
 import Matrix from '@open-pencil/scene-graph/matrix'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
@@ -17,6 +18,20 @@ function acceptingTarget(target: SceneNode | null, editor: Editor): SceneNode | 
   if (!accepting || accepting.type === 'CANVAS' || !editor.acceptsChildren(accepting.id))
     return null
   return accepting
+}
+
+function fitsInDropTarget(
+  target: SceneNode,
+  moving: readonly (SceneNode | undefined)[],
+  editor: Editor
+): boolean {
+  if (target.type === 'SECTION' || target.type === 'COMPONENT_SET') return true
+  const valid = moving.filter((node): node is SceneNode => node !== undefined)
+  if (valid.length === 0) return true
+  if (valid.some((node) => node.parentId === target.id)) return true
+  const bounds = computeBounds(valid.map((node) => getAxisAlignedWorldBounds(node, editor.graph)))
+  if (!bounds) return true
+  return bounds.width <= target.width && bounds.height <= target.height
 }
 
 /** The frame a dragged layer lands in under the cursor; null is the page. */
@@ -38,7 +53,12 @@ export function findMoveDropTarget(
   if (movingSection && dropTarget && dropTarget.type !== 'SECTION') {
     dropTarget = null
   }
-  return cycleSafeTarget(acceptingTarget(dropTarget, editor), [...excludeIds], editor)
+  let safe = cycleSafeTarget(acceptingTarget(dropTarget, editor), [...excludeIds], editor)
+  while (safe && !fitsInDropTarget(safe, moving, editor)) {
+    const parent = safe.parentId ? (editor.graph.getNode(safe.parentId) ?? null) : null
+    safe = cycleSafeTarget(acceptingTarget(parent, editor), [...excludeIds], editor)
+  }
+  return safe
 }
 
 /**

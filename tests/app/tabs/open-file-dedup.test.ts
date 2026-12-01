@@ -167,15 +167,14 @@ describe('openFileInNewTab deduplication', () => {
     expect(resolveBrowserFileURL('/design.fig#selection').href).toBe('http://localhost/design.fig')
   })
 
-  test('reuses the existing New tab when navigating to the files workspace', () => {
+  test('opens a new document tab directly from showNewTab', () => {
     const initialCount = tabCount()
-    const initialHomeCount = getTabsSnapshot().filter((tab) => tab.kind === 'home').length
 
     showNewTab()
     showNewTab()
 
-    expect(tabCount()).toBe(initialCount + (initialHomeCount === 0 ? 1 : 0))
-    expect(getTabsSnapshot().filter((tab) => tab.kind === 'home')).toHaveLength(1)
+    expect(tabCount()).toBe(initialCount + 2)
+    expect(getTabsSnapshot().at(-1)?.kind).toBe('document')
   })
 
   test('keeps one Home pinned first, which never closes', async () => {

@@ -90,6 +90,7 @@ async function loadPreview() {
       await focusing
     }
   } catch (cause) {
+    if (cause instanceof Error && cause.name === 'AbortError') return
     if (currentRequest === requestId) toast.error(operationFailed(cause))
   } finally {
     if (currentRequest === requestId) loading.value = false
@@ -122,6 +123,7 @@ async function updateInstance() {
     accepted = true
     closeLibraryReview()
   } catch (cause) {
+    if (cause instanceof Error && cause.name === 'AbortError') return
     toast.error(operationFailed(cause))
   } finally {
     applying.value = false
@@ -143,6 +145,7 @@ async function updateAll() {
     accepted = true
     closeLibraryReview()
   } catch (cause) {
+    if (cause instanceof Error && cause.name === 'AbortError') return
     toast.error(operationFailed(cause))
     applying.value = false
   }

@@ -78,18 +78,22 @@ export function renderTile(
 
     const drawStartedAt = rendererNow()
     for (const chunk of chunks) {
-      if (isBoundedAtomicBlurChunk(graph, chunk)) {
-        const previous = renderer.boundEffectLayersToViewport
-        renderer.boundEffectLayersToViewport = true
-        try {
-          drawRenderChunkDirect(renderer, canvas, graph, chunk)
-        } finally {
-          renderer.boundEffectLayersToViewport = previous
+      try {
+        if (isBoundedAtomicBlurChunk(graph, chunk)) {
+          const previous = renderer.boundEffectLayersToViewport
+          renderer.boundEffectLayersToViewport = true
+          try {
+            drawRenderChunkDirect(renderer, canvas, graph, chunk)
+          } finally {
+            renderer.boundEffectLayersToViewport = previous
+          }
+          continue
         }
-        continue
+        const picture = pictureCache.get(renderer, graph, chunk)
+        canvas.drawPicture(picture)
+      } catch (err) {
+        console.error('[TileRender] failed to draw chunk', chunk.id, err)
       }
-      const picture = pictureCache.get(renderer, graph, chunk)
-      canvas.drawPicture(picture)
     }
     const drawMs = rendererNow() - drawStartedAt
     // Each tile is submitted on its own: batched with its neighbours' draws, Skia may rasterize

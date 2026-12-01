@@ -199,4 +199,63 @@ describe('presses after reaching a nested layer', () => {
     expect(selected()).toEqual(['behind'])
     expect(drag).toMatchObject({ type: 'move' })
   })
+
+  test('a press inside a selected unfilled top-level frame drags on empty space and selects children on hit', () => {
+    const { pressAt, selected } = swatchRows()
+    const pageId = editor.state.currentPageId
+    const frame = editor.graph.createNode('FRAME', pageId, {
+      name: 'group_2',
+      x: 100,
+      y: 400,
+      width: 285,
+      height: 138,
+      fills: []
+    })
+    editor.graph.createNode('TEXT', frame.id, {
+      name: 'label',
+      x: 10,
+      y: 10,
+      width: 100,
+      height: 20
+    })
+    editor.select([frame.id])
+
+    // Empty area inside the selected unfilled frame keeps and drags it
+    const emptyDrag = pressAt(250, 500)
+    expect(selected()).toEqual(['group_2'])
+    expect(emptyDrag).toMatchObject({ type: 'move' })
+
+    // Clicking directly on a child layer inside the selected top-level frame selects that child
+    pressAt(120, 420)
+    expect(selected()).toEqual(['label'])
+  })
+
+  test('a press on a group child selects and keeps the group even if group bounds are stale', () => {
+    const { pressAt, selected } = swatchRows()
+    const pageId = editor.state.currentPageId
+    const group = editor.graph.createNode('GROUP', pageId, {
+      name: 'Buttons',
+      x: 100,
+      y: 400,
+      width: 10,
+      height: 10
+    })
+    editor.graph.createNode('RECTANGLE', group.id, {
+      name: 'Button',
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 50,
+      fills: [{ type: 'SOLID', color: { r: 0.2, g: 0.6, b: 1, a: 1 }, opacity: 1, visible: true }]
+    })
+
+    // Click on the right side of Button (outside the stale 10x10 group box)
+    pressAt(250, 425)
+    expect(selected()).toEqual(['Buttons'])
+
+    // Clicking again keeps the group selected
+    const drag = pressAt(250, 425)
+    expect(selected()).toEqual(['Buttons'])
+    expect(drag).toMatchObject({ type: 'move' })
+  })
 })

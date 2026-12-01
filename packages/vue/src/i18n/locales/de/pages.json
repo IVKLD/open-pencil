@@ -7,5 +7,9 @@
   "goToPage": "Zu Seite wechseln…",
   "recentPage": "Zuletzt besucht",
   "currentPage": "Aktuelle Seite",
-  "pageNameLabel": "Seitenname"
+  "pageNameLabel": "Seitenname",
+  "newFolder": "Neuer Ordner",
+  "addPageInFolder": "Neue Seite im Ordner",
+  "moveOutOfFolder": "Aus Ordner verschieben",
+  "folderNameLabel": "Ordnername"
 }

@@ -163,10 +163,7 @@ function onClose(e: MouseEvent, tabId: string) {
     <span data-test-id="app-version" class="ms-auto shrink-0 px-3 text-2xs text-muted select-text">
       {{ BUILD_VERSION }}
     </span>
-    <span
-      data-test-id="app-version"
-      class="ms-auto shrink-0 px-3 text-2xs text-muted select-text"
-    >
+    <span data-test-id="app-version" class="ms-auto shrink-0 px-3 text-2xs text-muted select-text">
       {{ BUILD_VERSION }}
     </span>
   </TabsRoot>

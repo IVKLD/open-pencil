@@ -1,3 +1,4 @@
+import { useEventListener } from '@vueuse/core'
 import type { CanvasKit } from 'canvaskit-wasm'
 import { onScopeDispose } from 'vue'
 import type { Ref } from 'vue'
@@ -308,6 +309,15 @@ export function useCanvasSurfaceLifecycle({
     canvasRef,
     getCanvasKitValue,
     resizeCanvas: surface.resizeCanvas
+  })
+
+  useEventListener(canvasRef, 'webglcontextlost', (event: Event) => {
+    event.preventDefault()
+  })
+
+  useEventListener(canvasRef, 'webglcontextrestored', () => {
+    if (lifecycle.destroyed || !canvasRef.value) return
+    surface.createSurface(canvasRef.value, { reloadFonts: true })
   })
 
   onScopeDispose(() => {

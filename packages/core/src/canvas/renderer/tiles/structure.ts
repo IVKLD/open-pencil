@@ -43,10 +43,11 @@ export function applyInvalidations(
   page: PageTiles,
   graph: SceneGraph,
   invalidations: readonly PendingInvalidation[],
-  contentGeneration: number
+  contentGeneration: number,
+  previousGeneration = contentGeneration
 ): void {
   const { index, pageId, pictureCache, tileCache } = page
-  tileCache.advanceGeneration(contentGeneration)
+  tileCache.advanceGeneration(contentGeneration, previousGeneration)
   for (const invalidation of invalidations) {
     const before = invalidation.previousBounds
     const chunks = index.getChunksDependingOnNode(invalidation.nodeId)
@@ -54,7 +55,7 @@ export function applyInvalidations(
     for (const chunk of chunks) index.updateNode(graph, chunk.nodeId)
     const after = index.getChunksDependingOnNode(invalidation.nodeId)
     for (const bounds of [...before, ...after]) {
-      tileCache.invalidateBounds(pageId, bounds, contentGeneration)
+      tileCache.markBoundsStale(pageId, bounds, contentGeneration)
     }
   }
 }
@@ -70,12 +71,13 @@ export function applyStructureChanges(
   page: PageTiles,
   graph: SceneGraph,
   changes: readonly PendingStructureChange[],
-  contentGeneration: number
+  contentGeneration: number,
+  previousGeneration = contentGeneration
 ): boolean {
   const { index, pageId, pictureCache, tileCache } = page
   if (!graph.getNode(pageId)) return false
   if (changes.length > MAX_INCREMENTAL_STRUCTURE_CHANGES) return false
-  tileCache.advanceGeneration(contentGeneration)
+  tileCache.advanceGeneration(contentGeneration, previousGeneration)
   let reordered = false
   const rebuiltIds = new Set<string>()
   for (const { nodeId, parentId } of changes) {
@@ -89,9 +91,8 @@ export function applyStructureChanges(
     if (!changed) return false
     reordered ||= changed.reordered === true
     for (const chunk of changed.removed) pictureCache.invalidate(chunk.id)
-    for (const chunk of changed.removed)
-      tileCache.invalidateBounds(pageId, chunk, contentGeneration)
-    for (const chunk of changed.added) tileCache.invalidateBounds(pageId, chunk, contentGeneration)
+    for (const chunk of changed.removed) tileCache.markBoundsStale(pageId, chunk, contentGeneration)
+    for (const chunk of changed.added) tileCache.markBoundsStale(pageId, chunk, contentGeneration)
   }
   if (reordered) index.renumber(graph, pageId)
   return true
@@ -111,7 +112,7 @@ function rebuildLayer(
   node: SceneNode
 ): ChunkChange | null {
   const holding = index.chunksHolding(graph, node.id)
-  const removed: RenderChunk[] = []
+  const removed: RenderChunk[] = index.dropChunksOf(graph, node.id)
   const added: RenderChunk[] = []
   const merge = (change: ChunkChange | null) => {
     if (!change) return false
@@ -122,7 +123,6 @@ function rebuildLayer(
   const reordered = node.parentId === pageId || index.hasTop(node.id)
   if (reordered) merge(index.rebuildTop(graph, pageId, node.id))
   if (node.parentId !== pageId) {
-    removed.push(...index.dropChunksOf(graph, node.id))
     if (!merge(index.rebuildFrom(graph, pageId, node.id))) return null
   }
   for (const chunk of holding) {

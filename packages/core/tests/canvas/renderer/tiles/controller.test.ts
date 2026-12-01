@@ -566,6 +566,131 @@ describe('tiles with image previews', () => {
     }
   })
 
+  test('a layer moved out of a split frame onto the page renders at its new position', () => {
+    const { graph, surface, renderer, pageId } = createGridScene()
+    const controller = new TiledSceneController({ now: () => 0 })
+    try {
+      const frame = graph.createNode('FRAME', pageId, {
+        x: 0,
+        y: 500,
+        width: 400,
+        height: 200
+      })
+      for (let i = 0; i < 40; i++) {
+        graph.createNode('RECTANGLE', frame.id, {
+          x: 100 + (i % 10) * 20,
+          y: 20 + Math.floor(i / 10) * 20,
+          width: 10,
+          height: 10,
+          fills: color(0, 0, 1)
+        })
+      }
+      const mover = graph.createNode('RECTANGLE', frame.id, {
+        x: 10,
+        y: 10,
+        width: 40,
+        height: 40,
+        fills: color(1, 0, 0)
+      })
+      let result = controller.renderFrame(renderer, surface.getCanvas(), graph, 1, 0)
+      for (let frameIdx = 0; frameIdx < 30 && (result.pending || result.backgroundPending); frameIdx++) {
+        result = controller.renderFrame(renderer, surface.getCanvas(), graph, 1, 0)
+      }
+      expect(pixelAt(surface, 30, 530)).toEqual([255, 0, 0])
+      expect(pixelAt(surface, 30, 430)).toEqual([255, 255, 255])
+
+      graph.reparentNode(mover.id, pageId)
+      graph.updateNode(mover.id, { x: 10, y: 410 })
+      controller.invalidateStructure(mover.id, pageId)
+      controller.invalidateStructure(mover.id, frame.id)
+      let moved = controller.renderFrame(renderer, surface.getCanvas(), graph, 2, 0)
+      for (let frameIdx = 0; frameIdx < 30 && moved.pending; frameIdx++) {
+        moved = controller.renderFrame(renderer, surface.getCanvas(), graph, 2, 0)
+      }
+      expect(moved.covered).toBe(true)
+      expect(pixelAt(surface, 30, 530)).toEqual([255, 255, 255])
+      expect(pixelAt(surface, 30, 430)).toEqual([255, 0, 0])
+    } finally {
+      controller.destroy()
+      renderer.destroy()
+    }
+  })
+
+  test('switching between visited pages reuses cached tiles immediately without flickering', () => {
+    const { graph, surface, renderer, pageId: pageA } = createGridScene()
+    const pageB = graph.addPage('Page 2').id
+    graph.createNode('RECTANGLE', pageB, {
+      x: 10,
+      y: 10,
+      width: 60,
+      height: 60,
+      fills: color(0, 1, 0)
+    })
+    const controller = new TiledSceneController({ now: () => 0 })
+    try {
+      let result = controller.renderFrame(renderer, surface.getCanvas(), graph, 1, 0)
+      for (let i = 0; i < 30 && (result.pending || result.backgroundPending); i++) {
+        result = controller.renderFrame(renderer, surface.getCanvas(), graph, 1, 0)
+      }
+      expect(result.covered).toBe(true)
+
+      // Switch to Page 2 and render until settled
+      renderer.pageId = pageB
+      let pageBResult = controller.renderFrame(renderer, surface.getCanvas(), graph, 1, 0)
+      for (let i = 0; i < 30 && (pageBResult.pending || pageBResult.backgroundPending); i++) {
+        pageBResult = controller.renderFrame(renderer, surface.getCanvas(), graph, 1, 0)
+      }
+      expect(pageBResult.covered).toBe(true)
+      expect(pixelAt(surface, 40, 40)).toEqual([0, 255, 0])
+
+      // Switch back to Page 1: cached tiles are reused on the very first frame (0 tiles rebuilt)
+      renderer.pageId = pageA
+      const backToA = controller.renderFrame(renderer, surface.getCanvas(), graph, 1, 0)
+      expect(backToA.covered).toBe(true)
+      expect(backToA.pending).toBe(false)
+      expect(backToA.uncoveredAreaCount).toBe(0)
+      expect(backToA.fallbackTileCount).toBe(0)
+      expect(backToA.metrics.interruptibleCompleted).toBe(0)
+      expect(pixelAt(surface, 20, 20)).toEqual([51, 102, 204])
+    } finally {
+      controller.destroy()
+      renderer.destroy()
+    }
+  })
+
+  test('renders new graph immediately after replacing an empty graph', () => {
+    const { graph: emptyGraph, surface, renderer } = createGridScene()
+    // Clear all children from the initial graph to simulate an empty Untitled project
+    const emptyPage = emptyGraph.getPages()[0]!
+    for (const childId of emptyPage.childIds) emptyGraph.deleteNode(childId)
+
+    let result = renderer.tiledScene.renderFrame(renderer, surface.getCanvas(), emptyGraph, 0, 0)
+    for (let i = 0; i < 10 && (result.pending || result.backgroundPending); i++) {
+      result = renderer.tiledScene.renderFrame(renderer, surface.getCanvas(), emptyGraph, 0, 0)
+    }
+
+    // Replace with a new graph (simulating autoLoadShadrProject -> editor.replaceGraph)
+    const nextGraph = new SceneGraph()
+    const nextPage = nextGraph.getPages()[0]!
+    nextGraph.createNode('RECTANGLE', nextPage.id, {
+      x: 100,
+      y: 100,
+      width: 300,
+      height: 200,
+      fills: color(0, 1, 0)
+    })
+
+    renderer.tiledScene.invalidateStructure()
+    renderer.pageId = nextPage.id
+    let nextResult = renderer.tiledScene.renderFrame(renderer, surface.getCanvas(), nextGraph, 1, 0)
+    for (let i = 0; i < 30 && nextResult.pending; i++) {
+      nextResult = renderer.tiledScene.renderFrame(renderer, surface.getCanvas(), nextGraph, 1, 0)
+    }
+    expect(nextResult.covered).toBe(true)
+    expect(pixelAt(surface, 200, 200)).toEqual([0, 255, 0])
+    renderer.destroy()
+  })
+
   test('builds a pyramid of downsampled levels once the visible level settles', () => {
     const { graph, surface, renderer, pageId } = createGridScene()
     let step = 0

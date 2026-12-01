@@ -1,8 +1,11 @@
 import { ref } from 'vue'
 
+import { computeAllLayouts } from '@open-pencil/core/layout'
+import { prepareGraphFonts } from '@open-pencil/core/text'
 import { randomHex } from '@open-pencil/scene-graph/random'
 
 import type { EditorStore } from '@/app/editor/active-store'
+import { loadFont } from '@/app/editor/fonts'
 import { componentRegistry, shadrConverter } from '@/app/integrations/shadr/converter'
 import {
   currentDocumentId,
@@ -23,6 +26,8 @@ import { imageService } from './image.service'
 
 export const isComponentsLoading = ref(false)
 let isAutoLoading = false
+let isAutoLoadingProject = false
+const autoLoadedStores = new WeakSet<EditorStore>()
 
 const sceneBaselines = new Map<string, string>()
 const componentBaselines = new Map<string, string>()
@@ -94,6 +99,71 @@ async function fetchAllComponents(): Promise<{
   return { ids, map }
 }
 
+function isEmptyEditorProject(editor: EditorStore): boolean {
+  const source = editor.getSourceIdentity()
+  if (
+    editor.state.documentName !== 'Untitled' ||
+    editor.undo.canUndo ||
+    editor.getStorageBinding() !== null ||
+    source.path !== null ||
+    source.handle !== null
+  ) {
+    return false
+  }
+  return editor.graph.getPages().every((page) => editor.graph.getChildren(page.id).length === 0)
+}
+
+async function applyServerProject(
+  editor: EditorStore,
+  pageIds: string[],
+  compIds: string[],
+  compMap: Record<string, ShadrComponent>,
+  pages: ShadrPage[]
+): Promise<void> {
+  const theme = editor.state.theme ?? 'dark'
+  const graph = shadrConverter.importProject(pages, compMap, theme)
+  const firstPage = graph.getPages()[0]
+  if (firstPage) {
+    await prepareGraphFonts(graph, [firstPage.id], { loadFont }).catch(() => undefined)
+    graph.applyDerivedLayoutDuring(() => computeAllLayouts(graph, firstPage.id))
+  }
+  editor.replaceGraph(graph)
+  editor.undo.clear()
+  editor.clearSelection()
+
+  serverPages.value = pageIds
+  serverComponents.value = compIds
+  currentDocumentType.value = 'page'
+
+  if (firstPage) {
+    selectedPageId.value = firstPage.name
+    currentDocumentId.value = firstPage.name
+    await editor.switchPage(firstPage.id)
+  }
+
+  await imageService.preloadGraphTextures(editor)
+
+  // Record canonical baselines for all loaded scenes
+  const sceneNames = shadrConverter.listProjectSceneNames(editor)
+  for (const sceneName of sceneNames) {
+    const exported = shadrConverter.exportPage(editor, sceneName)
+    recordSceneBaseline(exported.name, exported)
+  }
+
+  // Record canonical baselines for all components
+  const compPage = graph.getPages().find((p) => p.name === '_components')
+  if (compPage) {
+    for (const compNode of graph.getChildren(compPage.id)) {
+      const exported = shadrConverter.exportComponent(editor, compNode.name)
+      recordComponentBaseline(compNode.name, exported)
+    }
+  }
+
+  status.value = 'online'
+  editor.requestRender()
+  toast.info(`Проект загружен: ${pages.length} сцен, ${compIds.length} компонентов!`)
+}
+
 /** Pulls all backend pages and components into a unified OpenPencil project */
 export async function pullProject(editor: EditorStore): Promise<boolean> {
   return withSync('Ошибка загрузки проекта', async () => {
@@ -101,46 +171,35 @@ export async function pullProject(editor: EditorStore): Promise<boolean> {
       pageService.list(),
       fetchAllComponents()
     ])
-
     const pages = await Promise.all(pageIds.map((id) => pageService.get(id)))
-    const theme = editor.state.theme ?? 'dark'
-    const graph = shadrConverter.importProject(pages, compMap, theme)
-    editor.replaceGraph(graph)
-    editor.undo.clear()
-    editor.clearSelection()
-
-    serverPages.value = pageIds
-    serverComponents.value = compIds
-    currentDocumentType.value = 'page'
-
-    const firstPage = graph.getPages()[0]
-    if (firstPage) {
-      selectedPageId.value = firstPage.name
-      currentDocumentId.value = firstPage.name
-      await editor.switchPage(firstPage.id)
-    }
-
-    await imageService.preloadGraphTextures(editor)
-
-    // Record canonical baselines for all loaded scenes
-    const sceneNames = shadrConverter.listProjectSceneNames(editor)
-    for (const sceneName of sceneNames) {
-      const exported = shadrConverter.exportPage(editor, sceneName)
-      recordSceneBaseline(exported.name, exported)
-    }
-
-    // Record canonical baselines for all components
-    const compPage = graph.getPages().find((p) => p.name === '_components')
-    if (compPage) {
-      for (const compNode of graph.getChildren(compPage.id)) {
-        const exported = shadrConverter.exportComponent(editor, compNode.name)
-        recordComponentBaseline(compNode.name, exported)
-      }
-    }
-
-    status.value = 'online'
-    toast.info(`Проект загружен: ${pages.length} сцен, ${compIds.length} компонентов!`)
+    await applyServerProject(editor, pageIds, compIds, compMap, pages)
   })
+}
+
+/** Automatically pulls the project from the server when opening an empty editor tab. */
+export async function autoLoadShadrProject(editor: EditorStore): Promise<boolean> {
+  if (autoLoadedStores.has(editor) || isAutoLoadingProject || isSyncing.value) return false
+  if (!isEmptyEditorProject(editor)) return false
+
+  autoLoadedStores.add(editor)
+  isAutoLoadingProject = true
+  isSyncing.value = true
+  try {
+    const [pageIds, { ids: compIds, map: compMap }] = await Promise.all([
+      pageService.list(),
+      fetchAllComponents()
+    ])
+    if (pageIds.length === 0 && compIds.length === 0) return false
+    const pages = await Promise.all(pageIds.map((id) => pageService.get(id)))
+    if (!isEmptyEditorProject(editor)) return false
+    await applyServerProject(editor, pageIds, compIds, compMap, pages)
+    return true
+  } catch {
+    return false
+  } finally {
+    isAutoLoadingProject = false
+    isSyncing.value = false
+  }
 }
 
 /** Pulls only components from backend into the current canvas Assets (_components page) */

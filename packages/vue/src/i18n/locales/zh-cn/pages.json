@@ -7,5 +7,9 @@
   "goToPage": "转到页面…",
   "recentPage": "最近",
   "currentPage": "当前页面",
-  "pageNameLabel": "页面名称"
+  "pageNameLabel": "页面名称",
+  "newFolder": "新建文件夹",
+  "addPageInFolder": "在文件夹中新建页面",
+  "moveOutOfFolder": "移出文件夹",
+  "folderNameLabel": "文件夹名称"
 }

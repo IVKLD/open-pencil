@@ -7,5 +7,9 @@
   "goToPage": "Aller à la page…",
   "recentPage": "Récente",
   "currentPage": "Page actuelle",
-  "pageNameLabel": "Nom de la page"
+  "pageNameLabel": "Nom de la page",
+  "newFolder": "Nouveau dossier",
+  "addPageInFolder": "Nouvelle page dans le dossier",
+  "moveOutOfFolder": "Sortir du dossier",
+  "folderNameLabel": "Nom du dossier"
 }

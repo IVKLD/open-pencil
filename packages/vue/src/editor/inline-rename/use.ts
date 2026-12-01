@@ -64,7 +64,7 @@ export function useInlineRename<T extends string>(
   }
 
   function onKeydown(e: KeyboardEvent) {
-    if (e.code === 'Enter') {
+    if (e.code === 'Enter' || e.code === 'NumpadEnter') {
       blurTarget(e)
       return
     }

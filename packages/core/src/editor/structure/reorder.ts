@@ -5,6 +5,7 @@ import { createsComponentCycle } from '@open-pencil/scene-graph/instances'
 
 import { assertNodeEditable } from '#core/editor/capabilities'
 import { prepareSlotEdits } from '#core/editor/components/slots'
+import { fitEnclosingGroupsWithUndo } from '#core/editor/structure/group/bounds'
 import type { EditorContext } from '#core/editor/types'
 import { computeLayout } from '#core/layout'
 
@@ -93,6 +94,8 @@ export function createStructureReorderActions(ctx: EditorContext) {
         if (reparents) ctx.runLayoutForNode(newParentId)
       }
     })
+    // After the reorder step so undo restores child positions before refitting enclosing groups.
+    if (reparents) fitEnclosingGroupsWithUndo(ctx, [origParentId, newParentId])
   }
 
   /**

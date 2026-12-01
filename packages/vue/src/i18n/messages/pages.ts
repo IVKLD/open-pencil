@@ -4,6 +4,9 @@ import { i18n } from '#vue/i18n/create'
 
 export const pageMessageDefaults = {
   newPage: 'New page',
+  newFolder: 'New folder',
+  addPageInFolder: 'New page in folder',
+  moveOutOfFolder: 'Move out of folder',
   rename: 'Rename',
   delete: 'Delete',
   pageName: params('Page {number}'),
@@ -11,7 +14,8 @@ export const pageMessageDefaults = {
   goToPage: 'Go to page…',
   recentPage: 'Recent',
   currentPage: 'Current page',
-  pageNameLabel: 'Page name'
+  pageNameLabel: 'Page name',
+  folderNameLabel: 'Folder name'
 } as const
 
 export const pageMessages = i18n('pages', pageMessageDefaults)

@@ -55,6 +55,7 @@ async function restore(snapshot: RecoverableSnapshot): Promise<void> {
   try {
     await restoreRecoverable(snapshot.id)
   } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') return
     toast.error(
       notifications.value.operationFailed({
         error: error instanceof Error ? error.message : recovery.value.restoreFailed
@@ -67,6 +68,7 @@ async function discard(snapshot: RecoverableSnapshot): Promise<void> {
   try {
     await discardRecoverable(snapshot.id)
   } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') return
     toast.error(
       notifications.value.operationFailed({
         error: error instanceof Error ? error.message : recovery.value.discardFailed

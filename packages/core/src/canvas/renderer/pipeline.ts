@@ -331,7 +331,9 @@ export function render(
       r.tiledSceneCovered = tiled.covered
       p.setScenePictureMode('hit', tiled.covered ? 'tiled' : 'tiled-fallback')
     } else {
-      canvas.translate(r.panX, r.panY)
+      // Match the tiled path's device-pixel snap so switching between cached tiles and live
+      // interactive rendering never shifts elements by a subpixel.
+      canvas.translate(Math.round(r.panX * r.dpr) / r.dpr, Math.round(r.panY * r.dpr) / r.dpr)
       canvas.scale(r.zoom, r.zoom)
       renderSceneContent(
         r,

@@ -235,7 +235,35 @@ export class TileImageCache {
     }
   }
 
+  markPageStale(pageId: string, contentGeneration: number): void {
+    const levels = this.entriesByLevel.get(pageId)
+    if (!levels) return
+    for (const tiles of levels.values()) {
+      for (const entry of tiles.values()) {
+        if (entry.contentGeneration >= contentGeneration)
+          entry.contentGeneration = contentGeneration - 1
+      }
+    }
+  }
+
   invalidateBounds(pageId: string, bounds: TileWorldBounds, contentGeneration: number): number {
+    return this.updateIntersectingBounds(pageId, bounds, contentGeneration, true)
+  }
+
+  /**
+   * Marks tiles overlapping `bounds` as stale without deleting their cached images, so the
+   * previous frame remains visible as a stand-in until replacement tiles finish rendering.
+   */
+  markBoundsStale(pageId: string, bounds: TileWorldBounds, contentGeneration: number): number {
+    return this.updateIntersectingBounds(pageId, bounds, contentGeneration, false)
+  }
+
+  private updateIntersectingBounds(
+    pageId: string,
+    bounds: TileWorldBounds,
+    contentGeneration: number,
+    remove: boolean
+  ): number {
     let invalidated = 0
     for (const [id, entry] of this.entries) {
       if (entry.key.pageId !== pageId) continue
@@ -248,17 +276,25 @@ export class TileImageCache {
         minX + size <= bounds.minX ||
         minY + size <= bounds.minY
       ) {
-        entry.contentGeneration = contentGeneration
+        if (remove) entry.contentGeneration = contentGeneration
         continue
       }
-      this.entries.delete(id)
+      if (remove) {
+        this.entries.delete(id)
+      } else if (entry.contentGeneration >= contentGeneration) {
+        entry.contentGeneration = contentGeneration - 1
+      }
       invalidated++
     }
     return invalidated
   }
 
-  advanceGeneration(contentGeneration: number): void {
-    for (const entry of this.entries.values()) entry.contentGeneration = contentGeneration
+  advanceGeneration(contentGeneration: number, previousGeneration = contentGeneration): void {
+    for (const entry of this.entries.values()) {
+      if (entry.contentGeneration >= previousGeneration) {
+        entry.contentGeneration = contentGeneration
+      }
+    }
   }
 
   clear(): void {

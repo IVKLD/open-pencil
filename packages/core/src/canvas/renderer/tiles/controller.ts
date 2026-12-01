@@ -100,6 +100,11 @@ export class TiledSceneController {
   private index: RenderChunkIndex | null = null
   private pageId: string | null = null
   private contentGeneration = -1
+  /** Per-page index and generation kept across page switches so revisiting a page is instant. */
+  private readonly savedPages = new Map<
+    string,
+    { index: RenderChunkIndex; contentGeneration: number; committedLevel: number | null }
+  >()
   /** The dot grid the cached tiles were painted with, which a document kind change replaces. */
   private dotGrid: number | null = null
   private navigationGeneration = -1
@@ -257,7 +262,8 @@ export class TiledSceneController {
     const metrics = this.scheduler.runFrame(
       (job, remainingMs) => this.executeJob(renderer, graph, index, job, remainingMs),
       this.navigationActive ? NAVIGATION_TILE_BUDGET_MS : TILE_FRAME_BUDGET_MS,
-      this.firstJobLimit()
+      this.firstJobLimit(),
+      this.committedLevel === level && !this.navigationActive
     )
     metrics.cancelledJobs += this.cancelledJobs
     this.cancelledJobs = 0
@@ -288,7 +294,13 @@ export class TiledSceneController {
       },
       true
     ).visible
-    const presentation = this.presentLevel(visible, renderer.pageId, level, index.bounds())
+    const presentation = this.presentLevel(
+      visible,
+      renderer.pageId,
+      level,
+      index.bounds(),
+      contentGeneration
+    )
     canvas.save()
     // Snapped to device pixels, an exact tile lands texel on pixel and copies rather than samples.
     canvas.translate(
@@ -299,7 +311,8 @@ export class TiledSceneController {
     drawPresentation(renderer, canvas, presentation)
     canvas.restore()
 
-    const covered = presentation.exact.length === visible.length
+    const visibleFresh = visible.every(({ tile }) => tile?.contentGeneration === contentGeneration)
+    const covered = presentation.exact.length === visible.length && visibleFresh
     emitTileFrameTrace({
       contentGeneration,
       metrics,
@@ -348,9 +361,13 @@ export class TiledSceneController {
     visible: TilePlan['visible'],
     pageId: string,
     level: number,
-    content: TileWorldBounds | null
+    content: TileWorldBounds | null,
+    contentGeneration: number
   ): VisiblePresentation {
-    if (this.committedLevel !== level && visible.every(({ tile }) => tile !== null)) {
+    if (
+      this.committedLevel !== level &&
+      visible.every(({ tile }) => tile !== null && tile.contentGeneration === contentGeneration)
+    ) {
       this.committedLevel = level
     }
     const presented =
@@ -362,6 +379,8 @@ export class TiledSceneController {
     this.cancelledJobs += this.scheduler.clear()
     this.index?.dispose()
     this.index = null
+    for (const saved of this.savedPages.values()) saved.index.dispose()
+    this.savedPages.clear()
     this.pageId = null
     this.contentGeneration = -1
     this.lastCoveredGeneration = ''
@@ -414,7 +433,9 @@ export class TiledSceneController {
     ) {
       this.applyPendingInvalidations(graph, contentGeneration)
     }
-    if (this.index && this.pageId !== renderer.pageId) this.invalidate()
+    if (this.index && this.pageId !== renderer.pageId) {
+      this.switchToPage(graph, renderer.pageId, contentGeneration)
+    }
     // Without an index nothing can be shown, so a page that arrives mid-gesture builds its index
     // at once; its tiles then fill in under the moving budget rather than after the gesture.
     if (this.index === null && renderer.pageId) {
@@ -422,10 +443,69 @@ export class TiledSceneController {
     }
   }
 
+  private switchToPage(
+    graph: SceneGraph,
+    nextPageId: string | null,
+    contentGeneration: number
+  ): void {
+    if (this.index && this.pageId) {
+      if (this.pendingStructure.length > 0 && graph.getNode(this.pageId)) {
+        this.applyPendingStructure(graph, this.contentGeneration)
+      }
+      if (this.pendingInvalidations.length > 0 && graph.getNode(this.pageId)) {
+        this.applyPendingInvalidations(graph, this.contentGeneration)
+      }
+      if (this.index && this.pageId) {
+        this.savedPages.set(this.pageId, {
+          index: this.index,
+          contentGeneration: this.contentGeneration,
+          committedLevel: this.committedLevel
+        })
+      }
+    }
+    this.cancelledJobs += this.scheduler.clear()
+    this.pendingInvalidations = []
+    this.pendingStructure = []
+    this.lastCoveredGeneration = ''
+    this.lastLevel = null
+    this.backgroundWaiting = false
+    this.backgroundSaturated = false
+
+    const saved = nextPageId ? this.savedPages.get(nextPageId) : undefined
+    if (saved && saved.contentGeneration === contentGeneration && nextPageId) {
+      this.savedPages.delete(nextPageId)
+      this.index = saved.index
+      this.pageId = nextPageId
+      this.contentGeneration = saved.contentGeneration
+      this.committedLevel = saved.committedLevel
+      return
+    }
+    if (saved && nextPageId) {
+      saved.index.dispose()
+      this.savedPages.delete(nextPageId)
+      this.pictureCache.clear()
+    }
+    this.index = null
+    this.pageId = null
+    this.committedLevel = null
+    if (nextPageId) {
+      this.tileCache.markPageStale(nextPageId, contentGeneration)
+      this.pageId = nextPageId
+      this.contentGeneration = contentGeneration
+      this.index = RenderChunkIndex.build(graph, nextPageId).index
+    }
+  }
+
   private applyPendingInvalidations(graph: SceneGraph, contentGeneration: number): void {
     const page = this.pageTiles()
     if (!page) return
-    applyInvalidations(page, graph, this.pendingInvalidations, contentGeneration)
+    applyInvalidations(
+      page,
+      graph,
+      this.pendingInvalidations,
+      contentGeneration,
+      this.contentGeneration
+    )
     if (this.pendingInvalidations.length > 0) this.lastContentChangeAt = this.now()
     this.pendingInvalidations = []
     this.contentGeneration = contentGeneration
@@ -434,7 +514,15 @@ export class TiledSceneController {
   private applyPendingStructure(graph: SceneGraph, contentGeneration: number): void {
     const page = this.pageTiles()
     if (!page) return
-    if (!applyStructureChanges(page, graph, this.pendingStructure, contentGeneration)) {
+    if (
+      !applyStructureChanges(
+        page,
+        graph,
+        this.pendingStructure,
+        contentGeneration,
+        this.contentGeneration
+      )
+    ) {
       this.invalidate()
       return
     }

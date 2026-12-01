@@ -19,6 +19,7 @@ import {
 import { computeAllLayouts } from '#core/layout'
 import { prepareGraphFonts } from '#core/text/prepare'
 
+import { createPageFolderActions } from './pages/folders'
 import { createPageLayouts } from './pages/layouts'
 import { createPageViewportStore } from './pages/viewports'
 import type { EditorContext } from './types'
@@ -89,6 +90,7 @@ export function componentSetsUsed(graph: SceneGraph, pageId: string): string[] {
 export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
   const pageViewportStore = createPageViewportStore(ctx)
   const pageLayouts = createPageLayouts(ctx)
+  const pageFolders = createPageFolderActions(ctx)
   function syncPageColor() {
     ctx.state.pageColor = getPageColor(ctx.graph.getNode(ctx.state.currentPageId))
   }
@@ -208,7 +210,7 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     if (previousPageId !== prepared.pageId) {
       ctx.emitEditorEvent('page:changed', prepared.pageId, previousPageId)
     }
-    ctx.requestRender()
+    ctx.requestRepaint()
     return true
   }
 
@@ -291,11 +293,14 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     pageViewportStore.clearPageViewports()
   }
 
-  function addPage(name?: string) {
+  function addPage(name?: string, folderId?: string | null) {
     const pages = ctx.graph.getPages()
     const pageName = name ?? `Page ${pages.length + 1}`
     const page = ctx.graph.addPage(pageName)
     setDefaultPageBackground(ctx.graph, page, ctx.state.theme)
+    if (folderId) {
+      pageFolders.movePageToFolder(page.id, folderId)
+    }
     void switchPage(page.id)
     return page.id
   }
@@ -306,6 +311,10 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     const idx = pages.findIndex((p) => p.id === pageId)
     ctx.graph.deleteNode(pageId)
     pageViewportStore.deletePageViewport(pageId)
+    const foldersState = pageFolders.getPageFolders()
+    if (foldersState.pageFolderIds[pageId]) {
+      pageFolders.movePageToFolder(pageId, null)
+    }
     if (ctx.state.currentPageId === pageId) {
       const newIdx = Math.min(idx, pages.length - 2)
       const remaining = ctx.graph.getPages()
@@ -322,10 +331,25 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     if (nextIndex === currentIndex) return
 
     ctx.graph.insertChildAt(pageId, ctx.graph.rootId, nextIndex)
+    ctx.requestRefresh()
   }
 
   function renamePage(pageId: string, name: string) {
-    ctx.graph.updateNode(pageId, { name })
+    const page = ctx.graph.getNode(pageId)
+    if (!page) return
+    const trimmed = name.trim()
+    if (!trimmed || trimmed === page.name) return
+    const previousName = page.name
+    const write = (value: string) => {
+      ctx.graph.updateNode(pageId, { name: value })
+      ctx.requestRefresh()
+    }
+    write(trimmed)
+    ctx.undo.push({
+      label: 'Rename page',
+      forward: () => write(trimmed),
+      inverse: () => write(previousName)
+    })
   }
 
   function setPageColor(color: Color) {
@@ -358,6 +382,7 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     movePage,
     renamePage,
     setPageColor,
-    clearPageViewports
+    clearPageViewports,
+    ...pageFolders
   }
 }

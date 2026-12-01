@@ -54,6 +54,15 @@ describe('dropping moved layers', () => {
     expect(parentOf(child.id)).toBe(frame.id)
   })
 
+  test('does not nest a larger block into a smaller frame like a button', () => {
+    const page = setup()
+    const scene = node('FRAME', page, { width: 1000, height: 800 })
+    node('FRAME', scene.id, { name: 'button', x: 50, y: 50, width: 160, height: 48 })
+    const card = node('FRAME', scene.id, { name: 'card', x: 300, y: 200, width: 400, height: 300 })
+    drag([card.id], [320, 220], [100, 70])
+    expect(parentOf(card.id)).toBe(scene.id)
+  })
+
   test('never drops into groups or locked frames', () => {
     const page = setup()
     node('GROUP', page, { width: 200, height: 200 })

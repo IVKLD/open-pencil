@@ -26,6 +26,7 @@ export function useDocumentCloseProtection() {
       if (!(await confirmAppExit())) return
       await close()
     } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return
       toast.error(
         notificationMessages.get().operationFailed({
           error: error instanceof Error ? error.message : String(error)

@@ -43,6 +43,7 @@ export function useInstanceUpdate(
       await service.applyInstanceUpdate(editor, instance.id)
       available.value = false
     } catch (cause) {
+      if (cause instanceof Error && cause.name === 'AbortError') return
       toast.error(
         notificationMessages.get().operationFailed({
           error: cause instanceof Error ? cause.message : String(cause)

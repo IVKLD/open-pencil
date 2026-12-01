@@ -35,9 +35,6 @@ import { useEditorMenu } from '@/app/shell/menu/use'
 import { toast } from '@/app/shell/ui'
 import {
   activeTab,
-  createHomeTab,
-  ensureHomeTab,
-  createDocumentTab,
   createTab,
   getActiveStore,
   getTabsSnapshot,
@@ -53,7 +50,6 @@ import CommandPalette from '@/components/commands/CommandPalette.vue'
 import EditorWorkspace from '@/components/editor/EditorWorkspace.vue'
 import FileApiBanner from '@/components/FileApiBanner.vue'
 import FontStatusBanner from '@/components/font-status/FontStatusBanner.vue'
-import HomeWorkspace from '@/components/home/HomeWorkspace.vue'
 import RenameSelectionDialog from '@/components/selection/RenameSelectionDialog.vue'
 import LoadingScreen from '@/components/shell/LoadingScreen.vue'
 import TabBar from '@/components/TabBar.vue'
@@ -81,41 +77,19 @@ watch(
 )
 const router = useRouter()
 const createdInitialTab = tabCount() === 0
-// Home is pinned first everywhere but tests and the demo, and opens in front, as Figma's does:
-// it is where a design or a board is started, with or without recent files to list.
-const pinHome = !appRuntimeConfig.test && !route.meta.demo
-const showHomeFirst = route.path === '/' && pinHome
-// The view stays mounted from /demo to /, so Home is pinned once a route that has it is reached.
-watch(
-  () => !appRuntimeConfig.test && !route.meta.demo,
-  (pins) => {
-    if (pins) ensureHomeTab()
-  }
-)
-/**
- * A Cloud link's first tab is Home, beside which the document it opens gets its own tab; Home is
- * also where a link that fails or waits for a sign-in leaves the person, never an empty document.
- */
-const opensCloudLink = ['documentId', 'shareId', 'invitationId'].some(
-  (param) => typeof route.params[param] === 'string'
-)
 const { collaboration } = useI18n()
 const joinRoomFromInput = useJoinRoom()
 
 /**
- * A share link opens its room in a tab of its own, so nothing editable shows before it. Home, where
- * the app has one, is pinned first behind it.
+ * A share link opens its room in a tab of its own; otherwise launch directly into the editor.
  */
 function openFirstTab(): Tab {
   const roomId = typeof route.params.roomId === 'string' ? route.params.roomId : null
-  if (pinHome) createHomeTab()
   if (roomId) {
     if (joinRoomFromInput(roomId) && activeTab.value) return activeTab.value
     toast.error(collaboration.value.invalidRoomLink)
-    // A link that fails leaves the person on Home, not in an empty design.
-    if (pinHome) return createHomeTab()
   }
-  return showHomeFirst || opensCloudLink ? createHomeTab() : createTab()
+  return createTab()
 }
 
 // Block-scoped so the view does not keep the first tab's store after that tab closes.
@@ -307,10 +281,6 @@ onUnmounted(() => {
     <RenameSelectionDialog />
     <CommandPalette />
     <TabBar />
-    <HomeWorkspace
-      v-show="activeTab && activeTab.kind !== 'document'"
-      @new-document="createDocumentTab"
-    />
     <CloudVersionDialog />
     <EditorWorkspace
       v-if="shown && shown.tab.kind === 'document'"

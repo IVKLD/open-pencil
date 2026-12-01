@@ -230,6 +230,12 @@
       "import": "./dist/outline/index.js",
       "default": "./dist/outline/index.js"
     },
+    "./page-folders": {
+      "types": "./dist/page-folders/index.d.ts",
+      "bun": "./src/page-folders/index.ts",
+      "import": "./dist/page-folders/index.js",
+      "default": "./dist/page-folders/index.js"
+    },
     "./paints": {
       "types": "./dist/paints/index.d.ts",
       "bun": "./src/paints/index.ts",

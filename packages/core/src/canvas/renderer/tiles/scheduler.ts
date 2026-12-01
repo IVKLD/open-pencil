@@ -147,7 +147,8 @@ export class TileScheduler {
   runFrame(
     execute: (job: TileJob, remainingMs: number) => TileJobResult,
     budgetMs: number = this.budgetMs,
-    firstJobLimitMs = Number.POSITIVE_INFINITY
+    firstJobLimitMs = Number.POSITIVE_INFINITY,
+    finishVisible = false
   ): TileSchedulerMetrics {
     const frameStart = this.now()
     const metrics = emptyTileSchedulerMetrics()
@@ -157,21 +158,23 @@ export class TileScheduler {
     while (this.jobs.length > 0) {
       if (jobsExecuted >= this.maximumJobsPerFrame) break
       const job = this.jobs[0]
+      const jobBudgetMs =
+        finishVisible && job.priority !== 'overscan' ? Number.POSITIVE_INFINITY : budgetMs
       const elapsed = this.now() - frameStart
       const mandatory = job.priority === 'mandatory' && !job.fallbackAvailable
-      if (jobsExecuted > 0 && elapsed >= budgetMs) break
+      if (jobsExecuted > 0 && elapsed >= jobBudgetMs) break
       if (this.isStale(job)) {
         this.jobs.shift()
         metrics.staleJobsDiscarded++
         continue
       }
-      if (!mandatory && job.fallbackAvailable && elapsed + job.estimatedCost > budgetMs) {
+      if (!mandatory && job.fallbackAvailable && elapsed + job.estimatedCost > jobBudgetMs) {
         if (jobsExecuted > 0) {
           metrics.skippedWithFallback++
           break
         }
         if (elapsed + job.estimatedCost <= firstJobLimitMs) {
-          this.runJob(job, execute, metrics, frameStart, budgetMs, mandatory)
+          this.runJob(job, execute, metrics, frameStart, jobBudgetMs, mandatory)
           break
         }
         // Too dear for this frame: leave it queued and look for an affordable one behind it.
@@ -180,7 +183,7 @@ export class TileScheduler {
         metrics.skippedWithFallback++
         continue
       }
-      if (!this.runJob(job, execute, metrics, frameStart, budgetMs, mandatory)) break
+      if (!this.runJob(job, execute, metrics, frameStart, jobBudgetMs, mandatory)) break
       jobsExecuted++
     }
     if (deferred.length > 0) {

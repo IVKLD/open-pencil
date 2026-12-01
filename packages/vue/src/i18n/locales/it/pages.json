@@ -7,5 +7,9 @@
   "goToPage": "Vai alla pagina…",
   "recentPage": "Recente",
   "currentPage": "Pagina corrente",
-  "pageNameLabel": "Nome della pagina"
+  "pageNameLabel": "Nome della pagina",
+  "newFolder": "Nuova cartella",
+  "addPageInFolder": "Nuova pagina nella cartella",
+  "moveOutOfFolder": "Sposta fuori dalla cartella",
+  "folderNameLabel": "Nome della cartella"
 }
